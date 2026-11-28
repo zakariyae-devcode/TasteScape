@@ -3,8 +3,7 @@ import Recipe  from "../models/Recipe.js";
 import fs from "fs/promises";
 import path from "path";
 
-
-
+const ALLOWED_STATUSES=["مسودة","منشورة"];
 
 export const createNewRecipeService = async (recipeData ,file,userId)=>{
     const imageUrl= file  ? `/uploads/${file.filename}` : undefined;
@@ -19,8 +18,6 @@ export const createNewRecipeService = async (recipeData ,file,userId)=>{
   return newRecipe;
 
 }
-
-
 
 export const updateRecipeService = async (recipeId, updateData, file, userId, userRole) => {
     // 1. البحث عن الوصفة
@@ -64,8 +61,6 @@ export const updateRecipeService = async (recipeId, updateData, file, userId, us
     return updatedRecipe;
 };
 
-
-
 export const deleteRecipeService = async (recipeId, userId, userRole) => {
     const recipe = await Recipe.findById(recipeId);
     if (!recipe) {
@@ -97,12 +92,11 @@ export const deleteRecipeService = async (recipeId, userId, userRole) => {
     
 };
 
-
-
-
 export const getAllRecipesService = async (queryParams) => {
     const { search, category, page = 1, limit = 10 } = queryParams;
-    let query = {};
+    let query = {
+        status: "منشورة"
+    };
 
     if (search) {
         query.$or = [
@@ -110,7 +104,7 @@ export const getAllRecipesService = async (queryParams) => {
             { description: { $regex: search, $options: "i" } }
         ];
     }
-    if (category) {
+    if (category && category !== "الكل" && category !== "all") {
         query.category = category;
     }
 
@@ -135,7 +129,6 @@ export const getAllRecipesService = async (queryParams) => {
     };
 };
 
-
 export const getRecipeByIdService = async (recipeId) => {
     const recipe = await Recipe.findById(recipeId).populate("author", "username email");
     
@@ -146,7 +139,118 @@ export const getRecipeByIdService = async (recipeId) => {
     return recipe;
 };
 
-export const getMyRecipesService = async (userId) => {
-    const recipes = await Recipe.find({ author: userId }).sort({ createdAt: -1 });
-    return recipes;
+export const updateRecipeStatusService = async ({ recipeId, status, userId, userRole }) => {
+    
+  if (!mongoose.Types.ObjectId.isValid(recipeId)) {
+    const error = new Error("INVALID_RECIPE_ID");
+    error.statusCode = 400;
+    throw error;
+  }
+
+  if (!ALLOWED_STATUSES.includes(status)) {
+    const error = new Error("INVALID_STATUS");
+    error.statusCode = 400;
+    throw error;
+  }
+
+  const recipe = await Recipe.findById(recipeId);
+  if (!recipe) {
+    const error = new Error("RECIPE_NOT_FOUND");
+    error.statusCode = 404;
+    throw error;
+  }
+
+  const isOwner = recipe.author.toString() === String(userId);
+  const isAdmin = String(userRole).toLowerCase() === "admin";
+
+  if (!isOwner && !isAdmin) {
+    const error = new Error("FORBIDDEN_RECIPE_ACCESS");
+    error.statusCode = 403;
+    throw error;
+  }
+
+  recipe.status = status;
+  await recipe.save();
+
+  return recipe;
+};
+
+export const getMyRecipesService = async ({ userId, queryParams = {} }) => {
+  if (!userId || !mongoose.Types.ObjectId.isValid(userId)) {
+    const error = new Error("INVALID_USER_ID");
+    error.statusCode = 400;
+    throw error;
+  }
+
+  const { status, search, page = 1, limit = 10 } = queryParams;
+
+  const query = {
+    author: new mongoose.Types.ObjectId(userId),
+  };
+
+  if (status && status !== "all" && status !== "الكل") {
+    if (!ALLOWED_STATUSES.includes(status)) {
+      const error = new Error("INVALID_STATUS");
+      error.statusCode = 400;
+      throw error;
+    }
+    query.status = status;
+  }
+
+  if (search && String(search).trim()) {
+    const trimmedSearch = String(search).trim();
+    query.$or = [
+      { title: { $regex: trimmedSearch, $options: "i" } },
+      { description: { $regex: trimmedSearch, $options: "i" } },
+    ];
+  }
+
+  const pageNumber = Math.max(1, Number.parseInt(page, 10) || 1);
+  const limitNumber = Math.min(100, Math.max(1, Number.parseInt(limit, 10) || 10));
+  const skip = (pageNumber - 1) * limitNumber;
+
+  const totalRecipes = await Recipe.countDocuments(query);
+
+  const recipes = await Recipe.find(query)
+    .populate("author", "username email")
+    .sort({ createdAt: -1 })
+    .skip(skip)
+    .limit(limitNumber);
+
+  return {
+    recipes,
+    currentPage: pageNumber,
+    totalPages: Math.ceil(totalRecipes / limitNumber),
+    totalRecipes,
+  };
+};
+
+
+export const getTopRatedRecipesService = async (queryParams = {}) => {
+  const { limit = 5, category, minRating = 0 } = queryParams;
+
+  const query = {
+    status: "منشورة",
+  };
+
+  const parsedMinRating = Number.parseFloat(minRating);
+  if (!Number.isNaN(parsedMinRating) && parsedMinRating > 0) {
+    query.averageRating = { $gte: parsedMinRating };
+  }
+
+  if (category && category !== "all" && category !== "الكل") {
+    query.category = category;
+  }
+
+  const limitNumber = Math.min(50, Math.max(1, Number.parseInt(limit, 10) || 5));
+
+  const recipes = await Recipe.find(query)
+    .populate("author", "username")
+    .sort({ averageRating: -1, createdAt: -1 })
+    .limit(limitNumber);
+
+  return {
+    recipes,
+    count: recipes.length,
+  };
 };

@@ -25,8 +25,8 @@ const recipeSchema = new mongoose.Schema(
     }],
     category: {
       type: String,
-      enum: ["إفطار", "غداء", "عشاء", "وجبات خفيفة", "حلويات", "شاي و مشروبات تقليدية","سلطات ومقبلات","أطباق رئيسية"],
-      default: "أخرى"
+      enum: ["وجبات خفيفة", "حلويات", "شاي و مشروبات تقليدية","سلطات ومقبلات","أطباق رئيسية"],
+      default: "أطباق رئيسية"
     },
     Number_of_ingredients: {
       type: Number, // عدد
@@ -45,6 +45,11 @@ const recipeSchema = new mongoose.Schema(
       enum: ["سهل","متوسط", "صعب"],
       default: "متوسط"
 
+    },
+    status :{
+      type:String,
+      enum:["مسودة","منشورة"],
+      default:"مسودة"
     },
     image: {
       type: String, // رابط الصورة أو مسارها

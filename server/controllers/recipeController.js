@@ -6,6 +6,8 @@ import {
     getAllRecipesService,
     getRecipeByIdService,
     getMyRecipesService,
+    updateRecipeStatusService,
+    getTopRatedRecipesService,
    
 } from "../service/recipeService.js";
 
@@ -177,25 +179,90 @@ export const getRecipeById = async (req, res) => {
   }
 };
 
-// 6. جلب وصفات المستخدم الحالي فقط
 export const getMyRecipes = async (req, res) => {
   try {
-    const userId = req.user?.userId || req.userId;
+    const userId = req.user?.userId || req.user?.id || req.userId;
 
     if (!userId) {
-      return res.status(401).json({ error: "Unauthorized; please log in first." });
+      return res.status(401).json({ error: "Unauthorized" });
     }
 
-    const recipes = await getMyRecipesService(userId);
+    const data = await getMyRecipesService({
+      userId,
+      queryParams: req.query,
+    });
 
     return res.status(200).json({
       success: true,
-      count: recipes.length,
-      recipes,
+      ...data,
+    });
+  } catch (error) {
+    if (error.message === "INVALID_USER_ID") {
+      return res.status(400).json({ error: "معرّف المستخدم غير صالح" });
+    }
+    if (error.message === "INVALID_STATUS") {
+      return res.status(400).json({ error: 'قيمة status يجب أن تكون "مسودة" أو "منشورة"' });
+    }
+
+    console.error("Get my recipes error:", error);
+    return res.status(500).json({ error: "Internal server error" });
+  }
+};
+
+
+export const updateRecipeStatus = async (req, res) => {
+  try {
+    const recipeId = req.params.id;
+    const { status } = req.body;
+    const userId = req.user?.userId || req.user?.id || req.userId;
+    const userRole = req.user?.role;
+
+    if (!userId) {
+      return res.status(401).json({ error: "Unauthorized" });
+    }
+
+    const updatedRecipe = await updateRecipeStatusService({
+      recipeId,
+      status,
+      userId,
+      userRole,
     });
 
+    return res.status(200).json({
+      success: true,
+      message: `تم تحديث حالة الوصفة إلى "${updatedRecipe.status}"`,
+      recipe: updatedRecipe,
+    });
   } catch (error) {
-    console.error("Get my recipes error:", error);
+    if (error.message === "INVALID_RECIPE_ID") {
+      return res.status(400).json({ error: "معرّف الوصفة غير صالح" });
+    }
+    if (error.message === "INVALID_STATUS") {
+      return res.status(400).json({ error: 'الحالة يجب أن تكون "مسودة" أو "منشورة"' });
+    }
+    if (error.message === "RECIPE_NOT_FOUND") {
+      return res.status(404).json({ error: "الوصفة غير موجودة" });
+    }
+    if (error.message === "FORBIDDEN_RECIPE_ACCESS") {
+      return res.status(403).json({ error: "ليس لديك صلاحية لتعديل حالة هذه الوصفة" });
+    }
+
+    console.error("Update recipe status error:", error);
+    return res.status(500).json({ error: "Internal server error" });
+  }
+};
+
+
+export const getTopRatedRecipes = async (req, res) => {
+  try {
+    const data = await getTopRatedRecipesService(req.query);
+
+    return res.status(200).json({
+      success: true,
+      ...data,
+    });
+  } catch (error) {
+    console.error("Get top rated recipes error:", error);
     return res.status(500).json({ error: "Internal server error" });
   }
 };
