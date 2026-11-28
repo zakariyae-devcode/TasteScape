@@ -20,43 +20,87 @@ const cleanupFile = async (file) => {
   }
 };
 
+const parseArrayField = (value) => {
+  if (Array.isArray(value)) {
+    return value.map((item) => String(item).trim()).filter(Boolean);
+  }
+
+  if (typeof value === "string") {
+    const trimmed = value.trim();
+    if (!trimmed) return [];
+
+    // إذا تم إرسال المصفوفة كـ JSON string داخل FormData
+    if (trimmed.startsWith("[")) {
+      try {
+        const parsed = JSON.parse(trimmed);
+        if (Array.isArray(parsed)) {
+          return parsed.map((item) => String(item).trim()).filter(Boolean);
+        }
+      } catch {
+        // نكمل بالتحليل النصي إذا لم يكن JSON صالحاً
+      }
+    }
+
+    return trimmed
+      .split(/\r?\n|,/)
+      .map((item) => item.trim())
+      .filter(Boolean);
+  }
+
+  return [];
+};
 // 1. إنشاء وصفة جديدة
 export const createRecipe = async (req, res) => {
-    try {
-        const validationResult = recipeValidation.safeParse(req.body);
+  try {
+    const ingredients = parseArrayField(req.body.ingredients);
+    const instructions = parseArrayField(req.body.instructions);
 
-        if (!validationResult.success) {
-            await cleanupFile(req.file);
-            const errorMessages = validationResult.error.errors.map((err) => err.message);
-            return res.status(400).json({ errors: errorMessages });
-        }
+    const payload = {
+      ...req.body,
+      ingredients,
+      instructions,
+    };
 
-        const userId = req.user?.userId || req.userId;
+    const validationResult = recipeValidation.safeParse(payload);
 
-        if (!userId) {
-            await cleanupFile(req.file);
-            return res.status(401).json({ error: "Unauthorized; please log in first." });
-        }
-
-        // تم الاعتماد على verifyRole في الـ Middleware للتحقق من الـ admin
-
-        const recipe = await createNewRecipeService(
-            validationResult.data,
-            req.file,
-            userId
-        );
-
-        return res.status(201).json({
-            message: "The recipe has been created successfully! 🍲",
-            recipe,
-        });
-        clearRecipeCache();
-    }  
-    catch (error) {
-        await cleanupFile(req.file);
-        console.error("Create recipe error:", error);
-        return res.status(500).json({ error: "Internal server error" });
+    if (!validationResult.success) {
+      if (req.file) await cleanupFile(req.file);
+      const errorMessages = validationResult.error.errors.map((err) => err.message);
+      return res.status(400).json({ errors: errorMessages });
     }
+
+    const userId = req.user?.userId || req.user?.id || req.userId;
+
+    if (!userId) {
+      if (req.file) await cleanupFile(req.file);
+      return res.status(401).json({ error: "Unauthorized; please log in first." });
+    }
+
+    const recipe = await createNewRecipeService(
+      validationResult.data,
+      req.file,
+      userId
+    );
+
+    if (typeof clearRecipeCache === "function") {
+      clearRecipeCache();
+    }
+
+    return res.status(201).json({
+      message: "The recipe has been created successfully! 🍲",
+      recipe,
+    });
+  } catch (error) {
+    if (req.file) {
+      try {
+        await cleanupFile(req.file);
+      } catch (cleanupErr) {
+        console.error("Cleanup file error:", cleanupErr);
+      }
+    }
+    console.error("Create recipe error:", error);
+    return res.status(500).json({ error: "Internal server error" });
+  }
 };
 
 // 2. تحديث وصفة
@@ -65,6 +109,15 @@ export const updateRecipe = async (req, res) => {
         const recipeId = req.params.id;
         const userId = req.user?.userId || req.userId;
         const userRole = req.user?.role;
+
+        const ingredients = parseArrayField(req.body.ingredients);
+        const instructions = parseArrayField(req.body.instructions);
+
+        const payload = {
+          ...req.body,
+          ingredients,
+          instructions,
+        };
 
         const validationResult = updateRecipeValidation.safeParse(req.body);
         if (!validationResult.success) {
@@ -181,31 +234,45 @@ export const getRecipeById = async (req, res) => {
 
 export const getMyRecipes = async (req, res) => {
   try {
-    const userId = req.user?.userId || req.user?.id || req.userId;
+    const userId =
+      req.user?.userId || req.user?.id || req.user?._id || req.userId;
 
     if (!userId) {
-      return res.status(401).json({ error: "Unauthorized" });
+      return res.status(401).json({
+        success: false,
+        error: "Unauthorized; please log in first.",
+      });
     }
 
-    const data = await getMyRecipesService({
+    const result = await getMyRecipesService({
       userId,
       queryParams: req.query,
     });
 
     return res.status(200).json({
       success: true,
-      ...data,
+      ...result,
     });
   } catch (error) {
     if (error.message === "INVALID_USER_ID") {
-      return res.status(400).json({ error: "معرّف المستخدم غير صالح" });
+      return res.status(400).json({
+        success: false,
+        error: "معرّف المستخدم غير صالح",
+      });
     }
+
     if (error.message === "INVALID_STATUS") {
-      return res.status(400).json({ error: 'قيمة status يجب أن تكون "مسودة" أو "منشورة"' });
+      return res.status(400).json({
+        success: false,
+        error: 'قيمة status يجب أن تكون "مسودة" أو "منشورة"',
+      });
     }
 
     console.error("Get my recipes error:", error);
-    return res.status(500).json({ error: "Internal server error" });
+    return res.status(500).json({
+      success: false,
+      error: "Internal server error",
+    });
   }
 };
 

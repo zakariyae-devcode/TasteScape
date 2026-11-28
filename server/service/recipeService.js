@@ -2,7 +2,7 @@ import Recipe  from "../models/Recipe.js";
 
 import fs from "fs/promises";
 import path from "path";
-
+import mongoose from "mongoose";
 const ALLOWED_STATUSES=["مسودة","منشورة"];
 
 export const createNewRecipeService = async (recipeData ,file,userId)=>{

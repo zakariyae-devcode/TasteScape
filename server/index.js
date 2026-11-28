@@ -32,11 +32,11 @@ app.use("/api/v1/auth",authRoutes);
 
 app.use("/api/v1/user",userRoutes);
 
-app.use("api/v1/recipe",recipeRoutes);
+app.use("/api/v1/recipe",recipeRoutes);
 
-app.use("api/v1/favoritr",favoriteRoutes);
+app.use("/api/v1/favoritr",favoriteRoutes);
 
-app.use("api/v1/review",reviewRoutes);
+app.use("/api/v1/review",reviewRoutes);
 
 app.use("/api/v1/meal-plans", mealPlanRoutes);
 
