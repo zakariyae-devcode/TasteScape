@@ -1,35 +1,45 @@
 import Recipe from "../models/Recipe.js";
 
+import mongoose from "mongoose";
+import Review from "../models/Review.js";
+
 export const addReviewService = async (recipeId, userId, { rating, comment }) => {
-    // 1. البحث عن الوصفة
-    const recipe = await Recipe.findById(recipeId);
-    if (!recipe) {
-        throw new Error("RECIPE_NOT_FOUND");
-    }
+  if (!recipeId || !mongoose.Types.ObjectId.isValid(recipeId)) {
+    const error = new Error("INVALID_RECIPE_ID");
+    error.statusCode = 400;
+    throw error;
+  }
 
-    // 2. التحقق مما إذا كان المستخدم قد علق مسبقاً
-    const existingReview = recipe.reviews.find(
-        (rev) => rev.user.toString() === userId.toString()
-    );
+  const recipe = await Recipe.findById(recipeId);
+  if (!recipe) {
+    const error = new Error("RECIPE_NOT_FOUND");
+    error.statusCode = 404;
+    throw error;
+  }
 
-    if (existingReview) {
-        throw new Error("ALREADY_REVIEWED");
-    }
+  const existingReview = recipe.reviews.find((rev) => {
+    const revUserId = rev.user?._id ? rev.user._id.toString() : rev.user?.toString();
+    return revUserId === userId.toString();
+  });
 
-    // 3. إضافة التقييم الجديد
-    recipe.reviews.push({
-        user: userId,
-        rating,
-        comment
-    });
+  if (existingReview) {
+    const error = new Error("ALREADY_REVIEWED");
+    error.statusCode = 400;
+    throw error;
+  }
 
-    // 4. إعادة حساب متوسط التقييم (Average Rating)
-    const totalReviews = recipe.reviews.length;
-    const sumRatings = recipe.reviews.reduce((acc, item) => acc + item.rating, 0);
-    recipe.averageRating = Number((sumRatings / totalReviews).toFixed(1));
+  recipe.reviews.push({
+    user: userId,
+    rating: Number(rating),
+    comment: String(comment).trim(),
+  });
 
-    await recipe.save();
-    return recipe;
+  const totalReviews = recipe.reviews.length;
+  const sumRatings = recipe.reviews.reduce((acc, item) => acc + Number(item.rating), 0);
+  recipe.averageRating = Number((sumRatings / totalReviews).toFixed(1));
+
+  await recipe.save();
+  return recipe;
 };
 
 
@@ -64,14 +74,29 @@ export const deleteReviewService = async (recipeId, reviewId, userId, userRole) 
 };
 
 
-export const getAllReviewService = async ({ page = 1, limit = 10, recipeId, userId } = {}) => {
+
+
+
+
+
+export const getAllReviewService = async ({page = 1, limit = 10,recipeId,userId,} = {}) => {
   const filter = {};
 
-  if (recipeId) {
+  if (recipeId !== undefined && recipeId !== null && String(recipeId).trim() !== "") {
+    if (!mongoose.Types.ObjectId.isValid(recipeId)) {
+      const error = new Error("INVALID_RECIPE_ID");
+      error.statusCode = 400;
+      throw error;
+    }
     filter.recipe = recipeId;
   }
 
-  if (userId) {
+  if (userId !== undefined && userId !== null && String(userId).trim() !== "") {
+    if (!mongoose.Types.ObjectId.isValid(userId)) {
+      const error = new Error("INVALID_USER_ID");
+      error.statusCode = 400;
+      throw error;
+    }
     filter.user = userId;
   }
 

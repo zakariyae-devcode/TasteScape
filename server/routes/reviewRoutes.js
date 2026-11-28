@@ -8,9 +8,9 @@ import {verifyRole} from "../middlewares/role.js";
 
 const router=express.Router();
 
-router.get("/reviews",verifyAuth,getAllReviews)
+router.get("/",verifyAuth,verifyRole("admin"),getAllReviews);
 
-router.post("/:id/review", verifyAuth, addReview);
-router.delete("/review",verifyRole("admin"),deleteReview);
+router.post("/:id", verifyAuth, addReview);
+router.delete("/:id",verifyRole("admin"),deleteReview);
 
 export default router;

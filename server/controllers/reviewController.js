@@ -8,17 +8,44 @@ export const getAllReviews = async (req, res) => {
     const { page, limit, recipeId, userId } = req.query;
     const data = await getAllReviewService({ page, limit, recipeId, userId });
 
-    return res.status(200).json(data);
+    return res.status(200).json({
+      success: true,
+      ...data,
+    });
   } catch (err) {
+    if (err.message === "INVALID_RECIPE_ID") {
+      return res.status(400).json({
+        success: false,
+        error: "معرّف الوصفة غير صالح",
+      });
+    }
+
+    if (err.message === "INVALID_USER_ID") {
+      return res.status(400).json({
+        success: false,
+        error: "معرّف المستخدم غير صالح",
+      });
+    }
+
+    if (err.statusCode) {
+      return res.status(err.statusCode).json({
+        success: false,
+        error: err.message,
+      });
+    }
+
     console.error("Get all reviews error:", err);
-    return res.status(500).json({ error: "Internal server error" });
+    return res.status(500).json({
+      success: false,
+      error: "Internal server error",
+    });
   }
 };
 
 export const addReview = async (req, res) => {
   try {
     const recipeId = req.params.id;
-    const userId = req.user?.userId || req.userId;
+    const userId = req.user?.userId || req.user?.id || req.userId;
 
     if (!userId) {
       return res.status(401).json({ error: "Unauthorized; please log in first." });
@@ -31,21 +58,23 @@ export const addReview = async (req, res) => {
       return res.status(400).json({ errors: errorMessages });
     }
 
-    // 2. استدعاء خدمة إضافة التقييم
-    const updatedRecipe = await recipeService.addReviewService(
-      recipeId, 
-      userId, 
+    // 2. استدعاء خدمة إضافة التقييم مباشرة
+    const updatedRecipe = await addReviewService(
+      recipeId,
+      userId,
       validationResult.data
     );
 
     return res.status(201).json({
       success: true,
       message: "Review added successfully ⭐",
-      recipe: updatedRecipe
+      recipe: updatedRecipe,
     });
-
   } catch (error) {
     // 3. معالجة الأخطاء القادمة من الـ Service
+    if (error.message === "INVALID_RECIPE_ID") {
+      return res.status(400).json({ error: "Invalid recipe ID" });
+    }
     if (error.message === "RECIPE_NOT_FOUND") {
       return res.status(404).json({ error: "Recipe not found" });
     }
