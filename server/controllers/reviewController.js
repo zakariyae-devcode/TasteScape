@@ -1,12 +1,17 @@
-import { addReviewService,deleteReviewService,getAllReviewService } from "../service/reviewService.js";
+import { addReviewService,deleteReviewService,getAllReviewService, } from "../service/reviewService.js";
 import { reviewValidation } from "../validation/reiewValidation.js"; // استيراد المخطط
-
 
 
 export const getAllReviews = async (req, res) => {
   try {
     const { page, limit, recipeId, userId } = req.query;
-    const data = await getAllReviewService({ page, limit, recipeId, userId });
+
+    const data = await getAllReviewService({
+      page,
+      limit,
+      recipeId,
+      userId,
+    });
 
     return res.status(200).json({
       success: true,
@@ -88,34 +93,79 @@ export const addReview = async (req, res) => {
 };
 
 export const deleteReview = async (req, res) => {
-    try {
-        const { id: recipeId, reviewId } = req.params;
-        const userId = req.user?.userId || req.userId;
-        const userRole = req.user?.role;
+  try {
+    const recipeId = req.params.recipeId || req.params.id;
+    const reviewId = req.params.reviewId;
+    const currentUserId = req.user?.userId || req.user?.id || req.userId;
+    const currentUserRole = req.user?.role || "user";
 
-        if (!userId) {
-            return res.status(401).json({ error: "Unauthorized; please log in first." });
-        }
-
-        const updatedRecipe = await recipeService.deleteReviewService(
-            recipeId,
-            reviewId,
-            userId,
-            userRole
-        );
-
-        return res.status(200).json({
-            success: true,
-            message: "Review deleted successfully 🗑️",
-            recipe: updatedRecipe,
-        });
-
-    } catch (error) {
-        if (error.message === "RECIPE_NOT_FOUND") return res.status(404).json({ error: "Recipe not found" });
-        if (error.message === "REVIEW_NOT_FOUND") return res.status(404).json({ error: "Review not found" });
-        if (error.message === "UNAUTHORIZED") return res.status(403).json({ error: "You are not authorized to delete this review." });
-
-        console.error("Delete review error:", error);
-        return res.status(500).json({ error: "Internal server error" });
+    if (!currentUserId) {
+      return res.status(401).json({
+        success: false,
+        error: "غير مصرح؛ يرجى تسجيل الدخول أولاً",
+      });
     }
+
+    const updatedRecipe = await deleteReviewService(
+      recipeId,
+      reviewId,
+      currentUserId,
+      currentUserRole
+    );
+
+    return res.status(200).json({
+      success: true,
+      message: "تم حذف التقييم وتحديث متوسط التقييم بنجاح",
+      averageRating: updatedRecipe.averageRating,
+      recipe: updatedRecipe,
+    });
+  } catch (err) {
+    if (err.message === "INVALID_RECIPE_ID") {
+      return res.status(400).json({
+        success: false,
+        error: "معرّف الوصفة غير صالح",
+      });
+    }
+
+    if (err.message === "INVALID_REVIEW_ID") {
+      return res.status(400).json({
+        success: false,
+        error: "معرّف التقييم غير صالح",
+      });
+    }
+
+    if (err.message === "RECIPE_NOT_FOUND") {
+      return res.status(404).json({
+        success: false,
+        error: "الوصفة غير موجودة",
+      });
+    }
+
+    if (err.message === "REVIEW_NOT_FOUND") {
+      return res.status(404).json({
+        success: false,
+        error: "التقييم غير موجود",
+      });
+    }
+
+    if (err.message === "FORBIDDEN_REVIEW_DELETE") {
+      return res.status(403).json({
+        success: false,
+        error: "ليس لديك صلاحية حذف هذا التقييم",
+      });
+    }
+
+    if (err.statusCode) {
+      return res.status(err.statusCode).json({
+        success: false,
+        error: err.message,
+      });
+    }
+
+    console.error("Delete review error:", err);
+    return res.status(500).json({
+      success: false,
+      error: "Internal server error",
+    });
+  }
 };

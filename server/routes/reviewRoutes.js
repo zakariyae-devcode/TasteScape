@@ -10,7 +10,9 @@ const router=express.Router();
 
 router.get("/",verifyAuth,verifyRole("admin"),getAllReviews);
 
-router.post("/:id", verifyAuth, addReview);
-router.delete("/:id",verifyRole("admin"),deleteReview);
+router.post("/recipe/:recipeId/", verifyAuth, verifyRole("admin"),addReview);
+
+
+router.delete("/recipe/:recipeId/:reviewId", verifyAuth, verifyRole("admin"),deleteReview);
 
 export default router;

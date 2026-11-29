@@ -43,44 +43,82 @@ export const addReviewService = async (recipeId, userId, { rating, comment }) =>
 };
 
 
-export const deleteReviewService = async (recipeId, reviewId, userId, userRole) => {
-    const recipe = await Recipe.findById(recipeId);
-    if (!recipe) throw new Error("RECIPE_NOT_FOUND");
 
-    const review = recipe.reviews.id(reviewId);
-    if (!review) throw new Error("REVIEW_NOT_FOUND");
 
-    const isAuthor = review.user.toString() === userId.toString();
-    const isAdmin = userRole === "admin";
+export const deleteReviewService = async (
+  recipeId,
+  reviewId,
+  currentUserId,
+  currentUserRole = "user"
+) => {
+  if (!recipeId || !mongoose.Types.ObjectId.isValid(recipeId)) {
+    const error = new Error("INVALID_RECIPE_ID");
+    error.statusCode = 400;
+    throw error;
+  }
 
-    if (!isAuthor && !isAdmin) {
-        throw new Error("UNAUTHORIZED");
-    }
+  if (!reviewId || !mongoose.Types.ObjectId.isValid(reviewId)) {
+    const error = new Error("INVALID_REVIEW_ID");
+    error.statusCode = 400;
+    throw error;
+  }
 
-    // حذف التقييم باستخدام ميثود Mongoose المدمجة الفرعية
-    recipe.reviews.pull(reviewId);
+  const recipe = await Recipe.findById(recipeId);
+  if (!recipe) {
+    const error = new Error("RECIPE_NOT_FOUND");
+    error.statusCode = 404;
+    throw error;
+  }
 
-    // إعادة حساب متوسط التقييمات (إذا لم يتبق تقييمات يصبح 0)
-    if (recipe.reviews.length > 0) {
-        const totalReviews = recipe.reviews.length;
-        const sumRatings = recipe.reviews.reduce((acc, item) => acc + item.rating, 0);
-        recipe.averageRating = Number((sumRatings / totalReviews).toFixed(1));
-    } else {
-        recipe.averageRating = 0;
-    }
+  // البحث عن التقييم الفرعي داخل مصفوفة reviews
+  const review = recipe.reviews.id(reviewId);
+  if (!review) {
+    const error = new Error("REVIEW_NOT_FOUND");
+    error.statusCode = 404;
+    throw error;
+  }
 
-    await recipe.save();
-    return recipe;
+  // التحقق من أن المستخدم هو صاحب التقييم أو أدمن
+  const reviewOwnerId = review.user?._id
+    ? review.user._id.toString()
+    : review.user?.toString();
+
+  const isOwner = currentUserId && reviewOwnerId === currentUserId.toString();
+  const isAdmin = currentUserRole === "admin";
+
+  if (!isOwner && !isAdmin) {
+    const error = new Error("FORBIDDEN_REVIEW_DELETE");
+    error.statusCode = 403;
+    throw error;
+  }
+
+  // حذف التقييم الفرعي من المصفوفة
+  review.deleteOne();
+
+  // إعادة حساب متوسط التقييم بعد الحذف
+  const totalReviews = recipe.reviews.length;
+  if (totalReviews === 0) {
+    recipe.averageRating = 0;
+  } else {
+    const sumRatings = recipe.reviews.reduce(
+      (acc, item) => acc + Number(item.rating),
+      0
+    );
+    recipe.averageRating = Number((sumRatings / totalReviews).toFixed(1));
+  }
+
+  await recipe.save();
+  return recipe;
 };
 
 
-
-
-
-
-
-export const getAllReviewService = async ({page = 1, limit = 10,recipeId,userId,} = {}) => {
-  const filter = {};
+export const getAllReviewService = async ({
+  page = 1,
+  limit = 10,
+  recipeId,
+  userId,
+} = {}) => {
+  const recipeFilter = {};
 
   if (recipeId !== undefined && recipeId !== null && String(recipeId).trim() !== "") {
     if (!mongoose.Types.ObjectId.isValid(recipeId)) {
@@ -88,7 +126,7 @@ export const getAllReviewService = async ({page = 1, limit = 10,recipeId,userId,
       error.statusCode = 400;
       throw error;
     }
-    filter.recipe = recipeId;
+    recipeFilter._id = recipeId;
   }
 
   if (userId !== undefined && userId !== null && String(userId).trim() !== "") {
@@ -97,25 +135,53 @@ export const getAllReviewService = async ({page = 1, limit = 10,recipeId,userId,
       error.statusCode = 400;
       throw error;
     }
-    filter.user = userId;
+    recipeFilter["reviews.user"] = userId;
   }
 
   const pageNumber = Math.max(1, Number.parseInt(page, 10) || 1);
   const limitNumber = Math.min(100, Math.max(1, Number.parseInt(limit, 10) || 10));
   const skip = (pageNumber - 1) * limitNumber;
 
-  const [reviews, total] = await Promise.all([
-    Review.find(filter)
-      .populate("user", "username email")
-      .populate("recipe", "title")
-      .sort({ createdAt: -1 })
-      .skip(skip)
-      .limit(limitNumber),
-    Review.countDocuments(filter),
-  ]);
+  const recipes = await Recipe.find(recipeFilter)
+    .select("title reviews")
+    .populate("reviews.user", "username email")
+    .lean();
+
+  let allReviews = [];
+
+  for (const recipe of recipes) {
+    const reviewsList = Array.isArray(recipe.reviews) ? recipe.reviews : [];
+
+    for (const rev of reviewsList) {
+      const revUserId = rev.user?._id ? rev.user._id.toString() : rev.user?.toString();
+
+      if (userId && revUserId !== userId.toString()) {
+        continue;
+      }
+
+      allReviews.push({
+        _id: rev._id,
+        rating: rev.rating,
+        comment: rev.comment,
+        createdAt: rev.createdAt,
+        updatedAt: rev.updatedAt,
+        user: rev.user,
+        recipe: {
+          _id: recipe._id,
+          title: recipe.title,
+        },
+      });
+    }
+  }
+
+  // ترتيب التقييمات من الأحدث إلى الأقدم
+  allReviews.sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
+
+  const total = allReviews.length;
+  const paginatedReviews = allReviews.slice(skip, skip + limitNumber);
 
   return {
-    reviews,
+    reviews: paginatedReviews,
     pagination: {
       total,
       page: pageNumber,
