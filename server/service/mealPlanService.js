@@ -71,49 +71,68 @@ export const upsertMealPlanService = async (userId, weekStartDate, daysData) => 
 
   return mealPlan;
 };
-// 2. خوارزمية قائمة التسوق الذكية (Smart Grocery List)
+
+
 export const generateSmartGroceryListService = async (userId, weekStartDate) => {
-    // 1. جلب جدول الوجبات للأسبوع مع جلب المكونات وعناوين الوصفات فقط
-    const mealPlan = await MealPlan.findOne({ user: userId, weekStartDate })
-        .populate({
-            path: "days.meals.recipe",
-            select: "title ingredients"
-        });
+  if (!userId || !mongoose.Types.ObjectId.isValid(userId)) {
+    const error = new Error("INVALID_USER_ID");
+    error.statusCode = 400;
+    throw error;
+  }
 
-    if (!mealPlan) {
-        throw new Error("MEAL_PLAN_NOT_FOUND");
-    }
+  const normalizedDate = normalizeWeekStartDate(weekStartDate);
 
-    // 2. استخدام Map لجمع ودمج المكونات المتشابهة لمنع التكرار
-    const groceryMap = new Map();
+  // 1. جلب جدول الوجبات للأسبوع مع جلب المكونات وعناوين الوصفات فقط
+  const mealPlan = await MealPlan.findOne({
+    user: userId,
+    weekStartDate: normalizedDate,
+  }).populate({
+    path: "days.meals.recipe",
+    select: "title ingredients",
+  });
 
-    mealPlan.days.forEach(day => {
-        day.meals.forEach(mealItem => {
-            const recipe = mealItem.recipe;
-            if (recipe && recipe.ingredients && Array.isArray(recipe.ingredients)) {
-                recipe.ingredients.forEach(ingredientText => {
-                    if (!ingredientText) return;
+  if (!mealPlan) {
+    const error = new Error("MEAL_PLAN_NOT_FOUND");
+    error.statusCode = 404;
+    throw error;
+  }
 
-                    // تنظيف النص لتوحيد المطابقة (حروف صغيرة وبدون مسافات زائدة)
-                    const cleanKey = ingredientText.toLowerCase().trim();
+  // 2. استخدام Map لجمع ودمج المكونات المتشابهة لمنع التكرار
+  const groceryMap = new Map();
 
-                    if (groceryMap.has(cleanKey)) {
-                        // إذا كان المكون موجوداً من قبل، نزيد عدد مرات تكراره أو ندمجه
-                        const existing = groceryMap.get(cleanKey);
-                        existing.count += (mealItem.servings || 1);
-                    } else {
-                        // إذا كان يظهر لأول مرة
-                        groceryMap.set(cleanKey, {
-                            item: ingredientText, // النص الأصلي كما كتبه المستخدم
-                            count: mealItem.servings || 1,
-                            checked: false
-                        });
-                    }
-                });
+  mealPlan.days.forEach((day) => {
+    (day.meals || []).forEach((mealItem) => {
+      const recipe = mealItem.recipe;
+      if (recipe && Array.isArray(recipe.ingredients)) {
+        const mealServings = Number(mealItem.servings) > 0 ? Number(mealItem.servings) : 1;
+
+        recipe.ingredients.forEach((ingredientText) => {
+          if (!ingredientText || typeof ingredientText !== "string") return;
+
+          const trimmedOriginal = ingredientText.trim();
+          if (!trimmedOriginal) return;
+
+          const cleanKey = trimmedOriginal.toLowerCase();
+
+          if (groceryMap.has(cleanKey)) {
+            const existing = groceryMap.get(cleanKey);
+            existing.count += mealServings;
+            if (!existing.recipes.includes(recipe.title) && recipe.title) {
+              existing.recipes.push(recipe.title);
             }
+          } else {
+            groceryMap.set(cleanKey, {
+              item: trimmedOriginal,
+              count: mealServings,
+              checked: false,
+              recipes: recipe.title ? [recipe.title] : [],
+            });
+          }
         });
+      }
     });
+  });
 
-    // 3. تحويل الـ Map إلى مصفوفة نظيفة جاهزة للواجهة الأمامية
-    return Array.from(groceryMap.values());
+  // 3. تحويل الـ Map إلى مصفوفة نظيفة جاهزة للواجهة الأمامية
+  return Array.from(groceryMap.values());
 };
