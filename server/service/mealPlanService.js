@@ -1,26 +1,76 @@
+import mongoose from "mongoose";
 import MealPlan from "../models/MealPlan.js";
 
-// 1. إضافة أو تحديث جدول الوجبات لأسبوع معين
-export const upsertMealPlanService = async (userId, weekStartDate, daysData) => {
-    let mealPlan = await MealPlan.findOne({ user: userId, weekStartDate });
-
-    if (mealPlan) {
-        // تحديث الخطة إذا كانت موجودة مسبقاً
-        mealPlan.days = daysData;
-        await mealPlan.save();
-    } else {
-        // إنشاء خطة جديدة
-        mealPlan = new MealPlan({
-            user: userId,
-            weekStartDate,
-            days: daysData
-        });
-        await mealPlan.save();
-    }
-
-    return mealPlan;
+const normalizeWeekStartDate = (dateInput) => {
+  const parsed = new Date(dateInput);
+  if (Number.isNaN(parsed.getTime())) {
+    const error = new Error("INVALID_WEEK_START_DATE");
+    error.statusCode = 400;
+    throw error;
+  }
+  return new Date(
+    Date.UTC(parsed.getUTCFullYear(), parsed.getUTCMonth(), parsed.getUTCDate())
+  );
 };
 
+const validateUniqueMealTypesPerDay = (daysData) => {
+  for (const dayEntry of daysData) {
+    const meals = Array.isArray(dayEntry?.meals) ? dayEntry.meals : [];
+    const seenMealTypes = new Set();
+
+    for (const meal of meals) {
+      if (meal?.mealType) {
+        if (seenMealTypes.has(meal.mealType)) {
+          const error = new Error(
+            `DUPLICATE_MEAL_TYPE_IN_DAY: ${dayEntry.day || "unknown"} - ${meal.mealType}`
+          );
+          error.statusCode = 400;
+          throw error;
+        }
+        seenMealTypes.add(meal.mealType);
+      }
+    }
+  }
+};
+
+export const upsertMealPlanService = async (userId, weekStartDate, daysData) => {
+  if (!userId || !mongoose.Types.ObjectId.isValid(userId)) {
+    const error = new Error("INVALID_USER_ID");
+    error.statusCode = 400;
+    throw error;
+  }
+
+  if (!Array.isArray(daysData)) {
+    const error = new Error("INVALID_DAYS_DATA");
+    error.statusCode = 400;
+    throw error;
+  }
+
+  validateUniqueMealTypesPerDay(daysData);
+
+  const normalizedDate = normalizeWeekStartDate(weekStartDate);
+
+  const mealPlan = await MealPlan.findOneAndUpdate(
+    { user: userId, weekStartDate: normalizedDate },
+    {
+      $set: {
+        days: daysData,
+      },
+      $setOnInsert: {
+        user: userId,
+        weekStartDate: normalizedDate,
+      },
+    },
+    {
+      new: true,
+      upsert: true,
+      runValidators: true,
+      setDefaultsOnInsert: true,
+    }
+  ).populate("days.meals.recipe", "title category prepTime cookTime servings");
+
+  return mealPlan;
+};
 // 2. خوارزمية قائمة التسوق الذكية (Smart Grocery List)
 export const generateSmartGroceryListService = async (userId, weekStartDate) => {
     // 1. جلب جدول الوجبات للأسبوع مع جلب المكونات وعناوين الوصفات فقط
