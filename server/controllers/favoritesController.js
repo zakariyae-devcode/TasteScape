@@ -1,5 +1,6 @@
 import {toggleFavoriteService,getFavoritesService} from "../service/favoriteService.js"
 
+
 export const toggleFavorite = async (req, res) => {
   try {
     const userId = req.user?.userId || req.userId;
@@ -10,7 +11,7 @@ export const toggleFavorite = async (req, res) => {
     }
 
     // استدعاء خدمة المفضلة
-    const { isFavorite } = await userService.toggleFavoriteService(userId, recipeId);
+    const { isFavorite } = await toggleFavoriteService(userId, recipeId);
 
     if (!isFavorite) {
       return res.status(200).json({
@@ -49,7 +50,7 @@ export const getFavorites = async (req, res) => {
     }
 
     // استدعاء خدمة جلب المفضلة
-    const favorites = await userService.getFavoritesService(userId);
+    const favorites = await getFavoritesService(userId);
 
     return res.status(200).json({
       success: true,
